@@ -1,0 +1,126 @@
+project:
+  name: q-pact-msmarco-retrieval
+  title: "Q-PACT: Query-Adaptive Token Pruning for Late-Interaction Passage Retrieval"
+  research_question: "Can query-conditioned token pruning reduce end-to-end retrieval latency and index footprint by at least 40% with no more than 1% relative loss in MRR@10 versus an unpruned late-interaction model on MS MARCO?"
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  artifacts_dir: artifacts
+  models_dir: artifacts/models
+  indexes_dir: artifacts/indexes
+
+runtime:
+  seed: 13
+  deterministic: true
+  device: auto
+
+data:
+  mode: smoke
+  download:
+    enabled: false
+    timeout_s: 60
+    retries: 3
+    verify_remote_checksum: true
+  msmarco:
+    urls:
+      collection: https://msmarco.z22.web.core.windows.net/msmarcoranking/collection.tar.gz
+      queries: https://msmarco.z22.web.core.windows.net/msmarcoranking/queries.tar.gz
+      qrels_train: https://msmarco.z22.web.core.windows.net/msmarcoranking/qrels.train.tsv
+      qrels_dev: https://msmarco.z22.web.core.windows.net/msmarcoranking/qrels.dev.tsv
+      top1000_dev: https://msmarco.z22.web.core.windows.net/msmarcoranking/top1000.dev.tar.gz
+    expected_sha256: {}
+    parquet_shard_size: 250000
+    max_train_queries: 50000
+    subset_seed: 13
+  smoke:
+    num_topics: 5
+    passages_per_topic: 24
+    train_queries_per_topic: 10
+    dev_queries_per_topic: 6
+    negatives_per_query: 12
+
+model:
+  max_query_tokens: 16
+  max_passage_tokens: 64
+  embed_dim: 96
+  hidden_dim: 128
+  fixed_topk: 24
+
+training:
+  epochs: 2
+  batch_size: 8
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  margin: 0.2
+  negatives_per_query: 4
+  hard_negative_candidates: 12
+  hard_negative_refresh_every: 1
+  max_steps_per_epoch: 40
+
+evaluation:
+  top_k: 1000
+  warmup_queries: 2
+  bootstrap_samples: 200
+
+experiments:
+  - name: bm25_pyserini_baseline
+    family: baseline
+    kind: bm25
+    description: "BM25 (Pyserini) lexical retrieval baseline"
+  - name: colbert_no_pruning_baseline
+    family: baseline
+    kind: neural
+    description: "standard ColBERT-style late-interaction model without adaptive pruning"
+    pruning_mode: none
+    hard_negative_refresh: true
+    flops_weight: 0.0
+  - name: qpact_adaptive
+    family: proposed
+    kind: neural
+    description: "Query-conditioned adaptive token pruning with FLOPs regularization"
+    pruning_mode: adaptive
+    hard_negative_refresh: true
+    flops_weight: 0.02
+  - name: ablation_remove_gating
+    family: ablation
+    kind: neural
+    description: "Remove gating head (no pruning)."
+    pruning_mode: none
+    hard_negative_refresh: true
+    flops_weight: 0.02
+  - name: ablation_fixed_topk
+    family: ablation
+    kind: neural
+    description: "Fixed top-k token pruning instead of adaptive gating."
+    pruning_mode: fixed_topk
+    hard_negative_refresh: true
+    flops_weight: 0.02
+  - name: ablation_static_negatives
+    family: ablation
+    kind: neural
+    description: "Disable hard-negative refresh (static negatives only)."
+    pruning_mode: adaptive
+    hard_negative_refresh: false
+    flops_weight: 0.02
+  - name: ablation_flops_0
+    family: ablation
+    kind: neural
+    description: "FLOPs regularization weight sweep (0, low, high)."
+    pruning_mode: adaptive
+    hard_negative_refresh: true
+    flops_weight: 0.0
+  - name: ablation_flops_low
+    family: ablation
+    kind: neural
+    description: "FLOPs regularization weight sweep (0, low, high)."
+    pruning_mode: adaptive
+    hard_negative_refresh: true
+    flops_weight: 0.005
+  - name: ablation_flops_high
+    family: ablation
+    kind: neural
+    description: "FLOPs regularization weight sweep (0, low, high)."
+    pruning_mode: adaptive
+    hard_negative_refresh: true
+    flops_weight: 0.06
